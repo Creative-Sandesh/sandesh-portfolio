@@ -93,14 +93,32 @@
   setTheme(saved('cv-theme') || 'miles');
   theme.addEventListener('change', () => setTheme(theme.value));
   const motionToggle = $('#motion-toggle');
+  const webToggle = $('#web-toggle');
+  let web = false;
+  function syncWebMode() {
+    const active = web && canMove();
+    document.body.classList.toggle('web-mode', active);
+    webToggle.setAttribute('aria-pressed', String(active));
+    webToggle.textContent = active ? 'Web mode: on' : 'Web mode: off';
+    webToggle.disabled = !canMove();
+    webToggle.title = reduced.matches
+      ? 'Web mode is unavailable with reduced motion enabled'
+      : webToggle.disabled ? 'Turn Motion on to use Web mode' : 'Click an empty area to shoot a web';
+  }
   function setMotion(enabled) {
     document.body.classList.toggle('motion-off', !enabled);
+    if (!enabled) web = false;
     motionToggle.setAttribute('aria-pressed', String(enabled));
     motionToggle.textContent = enabled ? 'Motion: on' : 'Motion: off';
     store('cv-motion', enabled ? 'on' : 'off');
+    syncWebMode();
   }
   setMotion(saved('cv-motion') !== 'off');
   motionToggle.addEventListener('click', () => setMotion(document.body.classList.contains('motion-off')));
+  reduced.addEventListener('change', () => {
+    if (reduced.matches) web = false;
+    syncWebMode();
+  });
   const menu = $('#menu');
   const nav = $('#site-nav');
   menu.addEventListener('click', () => {
@@ -116,31 +134,126 @@
   });
 
   let current = 'home';
-  let guideOpen = saved('cv-guides') === 'shown' && !matchMedia('(max-width: 700px)').matches;
+  const dock = $('#guide-dock');
+  const bubble = $('#guide-bubble');
+  const sandyFace = $('.sandy-face');
+  const placements = {home:'right-bottom',origin:'left-bottom',powers:'left-bottom',missions:'right-bottom',lab:'right-bottom',journey:'left-bottom',contact:'left-bottom'};
+  let hoverState = null;
+  let hoverSource = null;
+  let hoverPending = null;
+  let hoverTimer = null;
+  let bubbleAnimation = null;
+  function setBubbleVisible(visible) {
+    if (bubbleAnimation) { bubbleAnimation.cancel(); bubbleAnimation = null; }
+    if (visible === !bubble.hidden) return;
+    if (!canMove()) { bubble.hidden = !visible; return; }
+    if (visible) bubble.hidden = false;
+    const frames = visible
+      ? [{opacity:0,transform:'translateY(10px) scale(.97)'},{opacity:1,transform:'translateY(0) scale(1)'}]
+      : [{opacity:1,transform:'translateY(0) scale(1)'},{opacity:0,transform:'translateY(6px) scale(.98)'}];
+    const animation = bubble.animate(frames, {duration:visible ? 280 : 190,easing:'cubic-bezier(.22,1,.36,1)'});
+    bubbleAnimation = animation;
+    animation.onfinish = () => { if (bubbleAnimation !== animation) return; if (!visible) bubble.hidden = true; bubbleAnimation = null; };
+  }
   function updateGuide() {
-    const [host, guide] = dialogues[current] || dialogues.home;
+    const [host, guide] = hoverState || dialogues[current] || dialogues.home;
     $('#host-message').textContent = host;
     $('#guide-message').textContent = guide;
-    $('#guide-bubble').hidden = !guideOpen;
-    $('#guide-toggle').setAttribute('aria-expanded', String(guideOpen));
-    $('#guide-toggle').textContent = guideOpen ? 'Hide guides' : 'Show guides';
-    $('#guide-dock').classList.toggle('collapsed', !guideOpen);
+    setBubbleVisible(Boolean(hoverState));
+    dock.dataset.place = placements[current] || placements.home;
+    sandyFace.dataset.expression = hoverState ? current : 'idle';
+    sandyFace.classList.toggle('reacting', Boolean(hoverState));
   }
-  function showGuide(value) { guideOpen = value; store('cv-guides', value ? 'shown' : 'hidden'); updateGuide(); }
-  $('#guide-toggle').addEventListener('click', () => showGuide(!guideOpen));
-  $$('.guide-actors button').forEach((button) => button.addEventListener('click', () => showGuide(true)));
+  const hoverSelector = '.chapters a,.actions a,.project,.filters button,[data-power],.power-detail,.research-file,.timeline details,.contact-grid form,.social-links a,.resume-links a,.hero-art,.portrait-panel,.narration,#web-toggle,#motion-toggle';
+  function hintFor(target) {
+    if (target.matches('.project')) {
+      const index = Number(target.querySelector('[data-project]')?.dataset.project);
+      const project = projects[index];
+      return project ? [`${project.name} is one of my builds.`, 'Open this issue for architecture and implementation notes.'] : null;
+    }
+    if (target.matches('[data-power]')) {
+      const power = powers[Number(target.dataset.power)];
+      return power ? [`${power.name} is in my toolkit.`, 'Select this power to see the tools and how I use them.'] : null;
+    }
+    if (target.matches('.chapters a,.actions a')) {
+      const chapter = target.getAttribute('href')?.slice(1);
+      return dialogues[chapter] ? [`${chapter.toUpperCase()} is ready to explore.`, `Jump to ${chapter} and see what is inside.`] : dialogues.home;
+    }
+    if (target.matches('.filters button')) return [`Filter: ${target.textContent.trim()}.`, 'Choose a category to narrow the mission archive.'];
+    if (target.matches('.research-file')) return [`${target.querySelector('h3')?.textContent || 'Research'} is in the lab.`, 'Open the file to see the research direction and current status.'];
+    if (target.matches('.timeline details')) return ['This milestone shaped my journey.', 'Open it to see what happened at this point.'];
+    if (target.matches('.contact-grid form')) return ['Want to build something together?', 'Use this form to send me a message.'];
+    if (target.matches('.social-links a,.resume-links a')) return ['Here is another way to connect.', 'Open the link to see my work or résumé.'];
+    if (target.matches('.hero-art')) return ['Kathmandu meets New York in this frame.', 'Follow the city lights into the Code-Verse.'];
+    if (target.matches('.portrait-panel,.narration')) return ['This is where my story begins.', 'Read the origin file to learn more about me.'];
+    if (target.matches('#web-toggle')) return ['Web mode is ready.', 'Turn it on, then click an empty spot to shoot a web.'];
+    if (target.matches('#motion-toggle')) return ['You control the motion.', 'Toggle animation any time.'];
+    return dialogues[current] || dialogues.home;
+  }
+  function clearHint() {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+    hoverPending = null;
+    if (!hoverSource && !hoverState) return;
+    hoverSource = null;
+    hoverState = null;
+    updateGuide();
+  }
+  function startHint(target, immediate = false) {
+    if (target === hoverSource || (target === hoverPending && !immediate)) return;
+    clearHint();
+    if (!target) return;
+    const activate = () => {
+      if (!immediate && hoverPending !== target) return;
+      hoverPending = null;
+      hoverTimer = null;
+      hoverSource = target;
+      hoverState = hintFor(target);
+      updateGuide();
+    };
+    if (immediate) activate();
+    else { hoverPending = target; hoverTimer = setTimeout(activate, 280); }
+  }
+  function stopHint(next) {
+    const target = hoverPending || hoverSource;
+    if (target && next instanceof Node && target.contains(next)) return;
+    const nextTarget = next instanceof Element ? next.closest(hoverSelector) : null;
+    if (nextTarget) startHint(nextTarget);
+    else clearHint();
+  }
+  function trackGuidePointer(event) {
+    if (event.pointerType === 'touch' || !(event.target instanceof Element)) return;
+    const target = event.target.closest(hoverSelector);
+    if (target) startHint(target);
+    else clearHint();
+  }
+  document.addEventListener('pointerover', trackGuidePointer);
+  document.addEventListener('pointermove', trackGuidePointer, {passive:true});
+  document.addEventListener('pointerout', (event) => {
+    if (event.pointerType === 'touch') return;
+    stopHint(event.relatedTarget);
+  });
+  document.addEventListener('focusin', (event) => {
+    if (event.target instanceof Element) {
+      const target = event.target.closest(hoverSelector);
+      if (target) startHint(target, true);
+    }
+  });
+  document.addEventListener('focusout', (event) => stopHint(event.relatedTarget));
   updateGuide();
 
   if ('IntersectionObserver' in window) {
-    const chapterObserver = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        current = entry.target.id;
-        updateGuide();
-        $$('nav a').forEach((link) => link.classList.toggle('active', link.getAttribute('href') === '#' + current));
-      });
+    const chapterSections = $$('main section[id]');
+    const chapterObserver = new IntersectionObserver(() => {
+      const focus = innerHeight * .35;
+      const active = chapterSections.filter((section) => section.getBoundingClientRect().top <= focus).at(-1) || chapterSections[0];
+      if (active.id === current) return;
+      current = active.id;
+      clearHint();
+      updateGuide();
+      $$('nav a').forEach((link) => link.classList.toggle('active', link.getAttribute('href') === '#' + current));
     }, {rootMargin:'-18% 0px -58% 0px'});
-    $$('main section[id]').forEach((section) => chapterObserver.observe(section));
+    chapterSections.forEach((section) => chapterObserver.observe(section));
     if (canMove()) {
       const revealObserver = new IntersectionObserver((entries) => entries.forEach((entry) => {
         if (entry.isIntersecting) { entry.target.classList.add('in'); revealObserver.unobserve(entry.target); }
@@ -176,17 +289,14 @@
     card.addEventListener('pointerleave', () => { card.style.transform = ''; });
   });
 
-  let web = false;
-  $('#web-toggle').addEventListener('click', () => {
-    web = !web;
-    document.body.classList.toggle('web-mode', web);
-    $('#web-toggle').setAttribute('aria-pressed', String(web));
-    $('#web-toggle').textContent = web ? 'Web mode: on' : 'Web mode: off';
-  });
-  document.addEventListener('click', (event) => {
-    if (!web || !canMove() || event.target.closest('button,a,input,textarea,select,dialog,summary')) return;
-    const x = event.clientX, y = event.clientY;
-    const svg = $('#web-effect'), ns = 'http://www.w3.org/2000/svg';
+  const webEffect = $('#web-effect');
+  function syncWebViewport() {
+    webEffect.setAttribute('viewBox', `0 0 ${innerWidth} ${innerHeight}`);
+  }
+  syncWebViewport();
+  addEventListener('resize', syncWebViewport);
+  function shootWeb(x, y) {
+    const ns = 'http://www.w3.org/2000/svg';
     const path = document.createElementNS(ns, 'path');
     let d = `M${innerWidth-70} ${innerHeight-70}L${x} ${y}`;
     for (let index=0; index<9; index++) {
@@ -194,8 +304,20 @@
       d += `M${x} ${y}L${x+Math.cos(angle)*45} ${y+Math.sin(angle)*45}`;
     }
     path.setAttribute('d', d);
-    svg.append(path);
+    path.setAttribute('pathLength', '1');
+    webEffect.append(path);
     setTimeout(() => path.remove(), 900);
+  }
+  webToggle.addEventListener('click', () => {
+    web = !web;
+    syncWebMode();
+    if (web) shootWeb(Math.round(innerWidth*.6), Math.round(innerHeight*.45));
+  });
+  document.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!web || !canMove() || !(target instanceof Element) ||
+      target.closest('button,a,input,textarea,select,dialog,summary,label,[role=button]')) return;
+    shootWeb(event.clientX, event.clientY);
   });
 
   const role = $('#typed');

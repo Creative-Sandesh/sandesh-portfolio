@@ -11,18 +11,17 @@ function createScene(THREE: ThreeModule, mount: HTMLElement): () => void {
 
   let renderer: Three.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
   } catch {
     return () => {};
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.setClearColor(0x091029);
+  renderer.setClearColor(0x091029, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.setAttribute('aria-hidden', 'true');
   mount.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x091029, 0.045);
   const camera = new THREE.PerspectiveCamera(39, 1, 0.1, 100);
   camera.position.set(0, 0.15, 8.7);
   camera.lookAt(0, 0, 0);
@@ -65,48 +64,6 @@ function createScene(THREE: ThreeModule, mount: HTMLElement): () => void {
   companion.position.set(1.1, 2.27, 1.2);
   scene.add(companion);
 
-  const portal = new THREE.Group();
-  portal.position.set(0, 0.12, -1.5);
-  scene.add(portal);
-  const portalCoreMaterial = new THREE.MeshBasicMaterial({
-    color: 0x2855ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide
-  });
-  portal.add(new THREE.Mesh(
-    new THREE.CircleGeometry(2.2, 64),
-    portalCoreMaterial
-  ));
-  const rings: Three.Mesh[] = [];
-  [0xff2e60, 0x33dfd0, 0x2855ff].forEach((color, index) => {
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(2.14 + index * 0.17, 0.045 + index * 0.012, 10, 90),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.83 })
-    );
-    ring.rotation.z = index * 0.28;
-    portal.add(ring);
-    rings.push(ring);
-  });
-  const sparks = Array.from({ length: 12 }, (_, index) => {
-    const spark = new THREE.Mesh(
-      new THREE.SphereGeometry(0.026, 8, 6),
-      new THREE.MeshBasicMaterial({
-        color: index % 2 ? 0x33dfd0 : 0xff387c,
-        transparent: true,
-        opacity: 0.85
-      })
-    );
-    portal.add(spark);
-    return spark;
-  });
-
-  const cityMaterial = new THREE.MeshBasicMaterial({ color: 0x162644 });
-  for (let side = -1; side <= 1; side += 2) {
-    for (let index = 0; index < 9; index++) {
-      const height = 0.7 + ((index * 7) % 5) * 0.22;
-      const building = new THREE.Mesh(new THREE.BoxGeometry(0.32, height, 0.22), cityMaterial);
-      building.position.set(side * (2.4 + index * 0.31), -1.8 + height / 2, -3.5);
-      scene.add(building);
-    }
-  }
   let visible = true;
   let pointerX = 0;
   let pointerY = 0;
@@ -135,18 +92,6 @@ function createScene(THREE: ThreeModule, mount: HTMLElement): () => void {
     camera.position.x += (pointerX * 0.18 - camera.position.x) * 0.035;
     camera.position.y += (0.15 + pointerY * 0.1 - camera.position.y) * 0.035;
     camera.lookAt(0, 0, 0);
-    rings.forEach((ring, index) => {
-      ring.rotation.z = time * (index % 2 ? -0.08 : 0.09) + index * 0.28;
-      ring.scale.setScalar(1 + Math.sin(time * 1.8 + index) * 0.015);
-      (ring.material as Three.MeshBasicMaterial).opacity = 0.73 + Math.sin(time * 1.8 + index) * 0.1;
-    });
-    portalCoreMaterial.opacity = 0.19 + Math.sin(time * 1.8) * 0.055;
-    sparks.forEach((spark, index) => {
-      const angle = time * (index % 2 ? 0.28 : -0.22) + index * Math.PI / 6;
-      const radius = 2.24 + Math.sin(time * 1.5 + index) * 0.09;
-      spark.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius, 0.18);
-      spark.scale.setScalar(0.75 + Math.sin(time * 2.2 + index) * 0.25);
-    });
     renderer.render(scene, camera);
   }
   function syncMotion() {
