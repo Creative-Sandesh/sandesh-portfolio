@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" preserveAspectRatio="none">
+  <defs>
+    <pattern id="mesh" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="#e5e1da"/>
+      <path d="M0 0 12 12M12 0 0 12" fill="none" stroke="#6e7178" stroke-width="1.5" opacity=".62"/>
+      <circle cx="6" cy="6" r="1.6" fill="#777a80" opacity=".65"/>
+    </pattern>
+    <path id="corner-shape" d="M0 0H355C337 19 333 43 315 65C279 53 253 67 239 99C201 85 177 101 163 130C125 118 97 133 83 166C46 158 22 178 0 208Z"/>
+    <clipPath id="corner-clip"><use href="#corner-shape"/></clipPath>
+    <g id="strands" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-16-17 0 209M-16-17 83 166M-16-17 163 130M-16-17 239 99M-16-17 315 65M-16-17 355 0"/>
+      <circle cx="-16" cy="-17" r="77"/>
+      <circle cx="-16" cy="-17" r="154"/>
+      <circle cx="-16" cy="-17" r="232"/>
+      <circle cx="-16" cy="-17" r="311"/>
+    </g>
+    <g id="web-corner">
+      <use href="#corner-shape" fill="#f5f2e9" stroke="#f5f2e9" stroke-width="13" stroke-linejoin="round"/>
+      <g clip-path="url(#corner-clip)">
+        <use href="#corner-shape" fill="url(#mesh)"/>
+        <use href="#strands" stroke="#ae1833" stroke-width="10"/>
+        <use href="#strands" stroke="#fffaf0" stroke-width="5"/>
+      </g>
+      <use href="#corner-shape" fill="none" stroke="#ae1833" stroke-width="7" stroke-linejoin="round"/>
+      <use href="#corner-shape" fill="none" stroke="#fffaf0" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+  </defs>
+  <use href="#web-corner" transform="scale(.78)"/>
+  <use href="#web-corner" transform="translate(0 800) scale(.62 -.88)"/>
+</svg>
